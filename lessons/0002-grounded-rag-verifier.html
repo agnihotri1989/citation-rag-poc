@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lesson 0002 — Grounded RAG & Court Clerk Verifier</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">Lesson 0002 · Citation-Grounded RAG</p>
+      <h1><code>grounded_rag.py</code>: Answer Banana & Verify Karna</h1>
+      <p class="subtitle">LLM ko strict rules dena, aur phir Python se har ek claim ki jaanch (audit) karwana.</p>
+    </header>
+
+    <section>
+      <p>
+        Ise ek <strong>courtroom</strong> ki tarah samjhein:
+        <code>generate_grounded_answer()</code> ek <strong>lawyer (LLM)</strong> hai jo sirf suboot (<code>chunks</code>)
+        ke base par bol sakta hai, aur <code>verify_citations()</code> ek <strong>Court Clerk (Python)</strong> hai jo
+        check karta hai ki lawyer ne jo quote bola, kya woh sach mein file mein likha hai ya nahi!
+      </p>
+
+      <div class="flow">
+        <div class="flow-step"><strong>1. _normalize()</strong>Extra spaces & CAPS hatata hai clean match ke liye.</div>
+        <div class="flow-step"><strong>2. generate_grounded_answer()</strong>Gemini ko strict JSON schema + <code>temperature=0.0</code> deta hai.</div>
+        <div class="flow-step"><strong>3. verify_citations()</strong>Har claim ka <code>source_id</code> aur <code>supporting_quote</code> check karta hai.</div>
+      </div>
+
+      <div class="callout">
+        <strong>Beginner Tip — <code>temperature=0.0</code> kya hota hai?</strong>
+        AI ko answer likhte waqt thoda "creative" banne se rokna. <code>0.0</code> ka matlab: sabse safe, factual aur
+        predictable jawab do — guess mat maaro.
+      </div>
+    </section>
+
+    <section>
+      <h2>Lab 1: <code>_normalize()</code> Live Tester</h2>
+      <p>Neeche extra spaces ya CAPITAL letters likhein aur dekhein Python substring match se pehle text ko kaise clean karta hai:</p>
+      <div class="card">
+        <label for="normInput">Raw Text</label>
+        <input id="normInput" type="text" value="  Daily   UPI    LIMIT is   Rs 1,00,000  " oninput="runNormalize()" />
+        <label>Normalized Output</label>
+        <pre id="normOutput"><code>"daily upi limit is rs 1,00,000"</code></pre>
+      </div>
+    </section>
+
+    <section>
+      <h2>Lab 2: Court Clerk Simulator (<code>verify_citations</code>)</h2>
+      <p>3 presets try karein ya khud values badal kar dekhein ki <code>VerificationReport</code> kaise banta hai:</p>
+      <div class="card">
+        <label>Retrieved Sources (<code>chunk_map</code>)</label>
+        <pre><code>SRC-1: "Daily UPI transaction limit for verified users is Rs 1,00,000."
+SRC-2: "Refunds are processed within 3 business days."</code></pre>
+
+        <button type="button" class="secondary" onclick="loadPreset('valid')">Preset: Valid Quote</button>
+        <button type="button" class="secondary" onclick="loadPreset('fake_id')">Preset: Fake source_id</button>
+        <button type="button" class="secondary" onclick="loadPreset('paraphrase')">Preset: Paraphrased</button>
+
+        <label for="simSrc">claim.source_id</label>
+        <select id="simSrc">
+          <option value="SRC-1">SRC-1</option>
+          <option value="SRC-2">SRC-2</option>
+          <option value="SRC-99">SRC-99 (fake)</option>
+        </select>
+
+        <label for="simQuote">claim.supporting_quote</label>
+        <input id="simQuote" type="text" value="daily upi transaction limit for verified users is rs 1,00,000." />
+
+        <button type="button" onclick="runCourtClerk()">Run verify_citations()</button>
+        <div id="clerkResult" class="result"></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Quick Check</h2>
+      <div class="card">
+        <h3>1. <code>_normalize()</code> ka main fayda kya hai?</h3>
+        <div class="quiz-options">
+          <button type="button" class="quiz-opt" onclick="checkQuiz('q1', true, this)">Space aur case mismatch bachana</button>
+          <button type="button" class="quiz-opt" onclick="checkQuiz('q1', false, this)">LLM ko creative banana hota hai</button>
+          <button type="button" class="quiz-opt" onclick="checkQuiz('q1', false, this)">Qdrant mein file save karna hai</button>
+        </div>
+        <div id="q1" class="result"></div>
+      </div>
+
+      <div class="card">
+        <h3>2. Court Clerk <code>verify_citations()</code> kya check karta hai?</h3>
+        <div class="quiz-options">
+          <button type="button" class="quiz-opt" onclick="checkQuiz('q2', false, this)">Sirf answer ki length aur tone</button>
+          <button type="button" class="quiz-opt" onclick="checkQuiz('q2', true, this)">Source ID aur exact quote match</button>
+          <button type="button" class="quiz-opt" onclick="checkQuiz('q2', false, this)">Sirf user ki API key validity</button>
+        </div>
+        <div id="q2" class="result"></div>
+      </div>
+    </section>
+
+    <footer>
+      <p>
+        <strong>Links:</strong>
+        <a href="./0001-strict-schema-design.html">← Lesson 0001: schemas.py</a> ·
+        <a href="https://ai.google.dev/gemini-api/docs/structured-output" target="_blank" rel="noopener">Gemini Structured Outputs Docs</a>
+      </p>
+      <p>Koi bhi line confusing lage toh seedha chat mein poochhein — main bilkul step-by-step samjhaunga!</p>
+    </footer>
+  </main>
+
+  <script>
+    const CHUNK_MAP = {
+      "SRC-1": "Daily UPI transaction limit for verified users is Rs 1,00,000.",
+      "SRC-2": "Refunds are processed within 3 business days."
+    };
+
+    function normalize(text) {
+      return text.replace(/\s+/g, " ").trim().toLowerCase();
+    }
+
+    function runNormalize() {
+      const val = document.getElementById("normInput").value;
+      document.getElementById("normOutput").innerHTML = "<code>\"" + normalize(val) + "\"</code>";
+    }
+
+    function loadPreset(type) {
+      if (type === "valid") {
+        document.getElementById("simSrc").value = "SRC-1";
+        document.getElementById("simQuote").value = "  daily   UPI transaction limit for verified users is Rs 1,00,000. ";
+      } else if (type === "fake_id") {
+        document.getElementById("simSrc").value = "SRC-99";
+        document.getElementById("simQuote").value = "Refunds are processed within 3 business days.";
+      } else {
+        document.getElementById("simSrc").value = "SRC-2";
+        document.getElementById("simQuote").value = "You get your money back in 3 days.";
+      }
+      runCourtClerk();
+    }
+
+    function runCourtClerk() {
+      const src = document.getElementById("simSrc").value;
+      const quote = document.getElementById("simQuote").value;
+      const box = document.getElementById("clerkResult");
+      const sourceText = CHUNK_MAP[src];
+
+      if (!sourceText) {
+        box.className = "result bad";
+        box.textContent = "FAILED → total_claims: 1, verified_claims: 0, all_verified: false | Reason: Fake source_id '" + src + "' cited!";
+        return;
+      }
+      if (!quote.trim() || !normalize(sourceText).includes(normalize(quote))) {
+        box.className = "result bad";
+        box.textContent = "FAILED → total_claims: 1, verified_claims: 0, all_verified: false | Reason: Quote not found inside " + src + "!";
+        return;
+      }
+      box.className = "result ok";
+      box.textContent = "VERIFIED → total_claims: 1, verified_claims: 1, all_verified: true | Exact normalized match inside " + src + "!";
+    }
+
+    function checkQuiz(id, isCorrect) {
+      const box = document.getElementById(id);
+      if (isCorrect) {
+        box.className = "result ok";
+        box.textContent = "Bilkul sahi! Concept ekdum clear hai.";
+      } else {
+        box.className = "result bad";
+        box.textContent = "Nahi — upar wale Court Clerk lab ko ek baar aur try karein.";
+      }
+    }
+
+    runNormalize();
+  </script>
+</body>
+</html>
