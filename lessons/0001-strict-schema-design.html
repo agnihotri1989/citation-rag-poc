@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lesson 0001 — Strict Schema Design (schemas.py)</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">Lesson 0001 · Citation-Grounded RAG</p>
+      <h1>Strict Schema Design: <code>schemas.py</code></h1>
+      <p class="subtitle">LLM ko free text likhne ke bajay proof-backed JSON mein bandhna.</p>
+    </header>
+
+    <section>
+      <p>
+        Normal RAG mein LLM ek bada paragraph return karta hai. Agar woh beech mein koi fact bana de (hallucinate), toh
+        user ko turant pata nahi chalta. <strong>Citation-Grounded RAG</strong> is problem ko
+        <code>src/citation_rag_poc/schemas.py</code> mein hi solve karna shuru karta hai — 4 Pydantic models ke saath:
+      </p>
+
+      <div class="flow">
+        <div class="flow-step"><strong>1. PolicyChunk</strong>DB mein store source text, doc name, page no.</div>
+        <div class="flow-step"><strong>2. CitedClaim</strong>Ek atomic fact + <code>source_id</code> + exact quote.</div>
+        <div class="flow-step"><strong>3. GroundedAnswer</strong>LLM ka strict JSON + <code>is_answerable</code> gate.</div>
+        <div class="flow-step"><strong>4. VerificationReport</strong>Python verifier ka final audit result.</div>
+      </div>
+
+      <div class="callout">
+        <strong>Aapka insight:</strong> Aapne bilkul sahi socha ki <code>VerificationReport</code> mein agar
+        exact source text aur LLM ke diye hue <code>supporting_quote</code> ka comparison bhi ho, toh debugging bahut
+        asaan ho jaati hai — abhi wo detail sirf <code>failed_reasons: list[str]</code> ke andar string ke roop mein jaati hai.
+      </div>
+    </section>
+
+    <section>
+      <h2>Interactive Lab: Khud Verifier Ban Kar Dekhein</h2>
+      <p>
+        Neeche ek fake <code>PolicyChunk</code> hai (<code>SRC-1</code>). LLM ka <code>supporting_quote</code> edit
+        karein — kabhi exact copy, kabhi thoda paraphrase — aur dekhein <code>VerificationReport</code> kya kehta hai.
+      </p>
+
+      <div class="card">
+        <label for="chunkText">PolicyChunk (SRC-1 · upi_policy_2026.pdf, page 4)</label>
+        <textarea id="chunkText" rows="3" readonly>Daily UPI transaction limit for verified users is Rs 1,00,000 per account. Refunds are processed within 3 business days.</textarea>
+
+        <label for="claimSource">CitedClaim.source_id</label>
+        <select id="claimSource">
+          <option value="SRC-1">SRC-1 (exists)</option>
+          <option value="SRC-9">SRC-9 (hallucinated ID)</option>
+        </select>
+
+        <label for="claimQuote">CitedClaim.supporting_quote (edit karke try karein)</label>
+        <input id="claimQuote" type="text" value="Daily UPI transaction limit for verified users is Rs 1,00,000 per account." />
+
+        <button type="button" onclick="runVerify()">Verify Claim</button>
+        <button type="button" class="secondary" onclick="setParaphrase()">Paraphrase Try Karein</button>
+        <button type="button" class="secondary" onclick="setExact()">Exact Quote Reset</button>
+
+        <div id="verifyResult" class="result"></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Quick Check (Retrieval Practice)</h2>
+
+      <div class="card">
+        <h3>1. <code>GroundedAnswer</code> mein <code>is_answerable</code> field ka main kaam kya hai?</h3>
+        <div class="quiz-options">
+          <button type="button" class="quiz-opt" onclick="checkQuiz('q1', false, this)">Query speed boost karna</button>
+          <button type="button" class="quiz-opt" onclick="checkQuiz('q1', true, this)">Missing data pe refuse karna</button>
+          <button type="button" class="quiz-opt" onclick="checkQuiz('q1', false, this)">Page number store karna</button>
+        </div>
+        <div id="q1" class="result"></div>
+      </div>
+
+      <div class="card">
+        <h3>2. <code>all_verified</code> property <code>True</code> kab return karti hai?</h3>
+        <div class="quiz-options">
+          <button type="button" class="quiz-opt" onclick="checkQuiz('q2', false, this)">Jab ek claim pass ho jaye</button>
+          <button type="button" class="quiz-opt" onclick="checkQuiz('q2', false, this)">Jab source ID null ho jaye</button>
+          <button type="button" class="quiz-opt" onclick="checkQuiz('q2', true, this)">Jab saare claims pass hon</button>
+        </div>
+        <div id="q2" class="result"></div>
+      </div>
+    </section>
+
+    <footer>
+      <p>
+        <strong>Primary Resource:</strong>
+        <a href="https://docs.pydantic.dev/latest/concepts/models/" target="_blank" rel="noopener">Pydantic Models Documentation</a>
+        — dekhein kaise <code>BaseModel</code> aur <code>Field</code> strict schemas banate hain.
+      </p>
+      <p>
+        Koi bhi doubt ho toh seedha chat mein follow-up poochhein — agle lesson mein hum verifier ka code dekh sakte hain.
+      </p>
+    </footer>
+  </main>
+
+  <script>
+    function runVerify() {
+      const chunk = document.getElementById("chunkText").value;
+      const src = document.getElementById("claimSource").value;
+      const quote = document.getElementById("claimQuote").value.trim();
+      const out = document.getElementById("verifyResult");
+
+      if (src !== "SRC-1") {
+        out.className = "result bad";
+        out.textContent = "FAILED → total_claims: 1, verified_claims: 0, all_verified: false. Reason: Unknown source_id '" + src + "'.";
+        return;
+      }
+      if (!quote) {
+        out.className = "result bad";
+        out.textContent = "FAILED → supporting_quote empty hai.";
+        return;
+      }
+      if (chunk.includes(quote)) {
+        out.className = "result ok";
+        out.textContent = "VERIFIED → total_claims: 1, verified_claims: 1, all_verified: true. Exact substring SRC-1 mein mil gaya!";
+      } else {
+        out.className = "result bad";
+        out.textContent = "FAILED → total_claims: 1, verified_claims: 0, all_verified: false. Reason: Quote SRC-1 mein exact match nahi hua (paraphrased ya hallucinated).";
+      }
+    }
+
+    function setParaphrase() {
+      document.getElementById("claimSource").value = "SRC-1";
+      document.getElementById("claimQuote").value = "Verified users can send up to Rs 1 lakh daily on UPI.";
+      runVerify();
+    }
+
+    function setExact() {
+      document.getElementById("claimSource").value = "SRC-1";
+      document.getElementById("claimQuote").value = "Daily UPI transaction limit for verified users is Rs 1,00,000 per account.";
+      runVerify();
+    }
+
+    function checkQuiz(id, isCorrect, btn) {
+      const box = document.getElementById(id);
+      if (isCorrect) {
+        box.className = "result ok";
+        box.textContent = "Bilkul sahi! Yahi schema design ka core reason hai.";
+      } else {
+        box.className = "result bad";
+        box.textContent = "Nahi, dobara sochein aur ek baar upar flow check karein.";
+      }
+    }
+  </script>
+</body>
+</html>
